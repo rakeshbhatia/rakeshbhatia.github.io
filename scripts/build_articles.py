@@ -71,7 +71,7 @@ def render(path):
         raise RuntimeError('Unresolved article template token')
     target = ROOT / 'writing' / slug / 'index.html'
     target.parent.mkdir(parents=True, exist_ok=True)
-    target.write_text(output + '\n', encoding='utf-8')
+    target.write_text(output.rstrip('\n') + '\n', encoding='utf-8')
     return meta, slug
 
 
@@ -89,14 +89,25 @@ def index_card(meta, slug):
 
 
 def insert_into_index(meta, slug):
-    # Non-destructive: prepend only if the article is not already listed.
     original = INDEX.read_text(encoding='utf-8')
-    if f'href="{slug}/"' in original:
-        return False
+    card = index_card(meta, slug)
+
+    # Replace an existing article card when metadata changes.
+    pattern = r'          <article class="writing-card">.*?</article>'
+    for match in re.finditer(pattern, original, flags=re.S):
+        if f'href="{slug}/"' in match.group():
+            updated = original[:match.start()] + card + original[match.end():]
+            if updated != original:
+                INDEX.write_text(updated, encoding='utf-8')
+                return True
+            return False
+
+    # Otherwise prepend the new article.
     anchor = '<div class="writing-list">'
     if original.count(anchor) != 1:
         raise ValueError('Expected exactly one writing-list element')
-    updated = original.replace(anchor, anchor + '\n' + index_card(meta, slug) + '\n', 1)
+
+    updated = original.replace(anchor, anchor + '\\n' + card + '\\n', 1)
     INDEX.write_text(updated, encoding='utf-8')
     return True
 
