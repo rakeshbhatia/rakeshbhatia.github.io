@@ -1,0 +1,95 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>The Deduplication Bug That Makes Valid Data Disappear — Rakesh Bhatia</title>
+<meta name="description" content="Why filtering and deduplication must happen in the right order—and how a subtle SQL mistake can hide valid records." />
+<meta name="author" content="Rakesh Bhatia" />
+<meta name="theme-color" content="#fafaf8" />
+<link rel="canonical" href="https://rakeshbhatia.github.io/writing/the-deduplication-bug-that-makes-valid-data-disappear/" />
+<link rel="stylesheet" href="../../assets/writing.css" />
+<meta property="og:type" content="article" />
+<meta property="og:title" content="The Deduplication Bug That Makes Valid Data Disappear" />
+<meta property="og:description" content="Why filtering and deduplication must happen in the right order—and how a subtle SQL mistake can hide valid records." />
+<meta property="og:url" content="https://rakeshbhatia.github.io/writing/the-deduplication-bug-that-makes-valid-data-disappear/" />
+<meta name="twitter:card" content="summary" />
+<meta name="twitter:title" content="The Deduplication Bug That Makes Valid Data Disappear" />
+<meta name="twitter:description" content="Why filtering and deduplication must happen in the right order—and how a subtle SQL mistake can hide valid records." />
+<style>.article-header + .article-body { padding-top:24px; }
+.article-body table {border-collapse:collapse;width:100%;margin:20px 0;}
+.article-body th,.article-body td {border:1px solid #dad9d3;padding:9px 12px;text-align:left;}
+.article-body th {background:#f5f5f2;}
+.article-body img {max-width:100%;height:auto;}
+ .pipeline-figure {margin:30px 0 10px;padding:22px;border:1px solid #dad9d3;background:#fff;border-radius:12px;}
+.pipeline-step {display:flex;flex-direction:column;align-items:center;gap:4px;padding:12px 18px;border:1px solid #dad9d3;border-radius:8px;background:#f6f6f3;text-align:center;color:#181817;}
+.pipeline-step span {font-size:.82rem;color:#686760;}
+.pipeline-arrow {text-align:center;padding:5px;color:#77746f;font-size:21px;line-height:1.1;}
+</style>
+</head>
+<body class="article-page"><div class="container">
+<nav class="site-nav" aria-label="Primary"><a class="site-nav-brand" href="/">Rakesh Bhatia</a><div class="site-nav-links"><a href="/#featured">Work</a><a href="/writing/">Writing</a><a href="/#services">Services</a><a href="https://github.com/rakeshbhatia" target="_blank" rel="noopener noreferrer">GitHub</a></div></nav>
+<main><article class="article-shell"><header class="article-header"><div class="eyebrow">Technical Note</div>
+<h1>The Deduplication Bug That Makes Valid Data Disappear</h1><p class="article-deck">Why filtering and deduplication must happen in the right order—and how a subtle SQL mistake can hide valid records.</p>
+<div class="article-meta">Rakesh Bhatia · <time datetime="2026-11-30">November 30, 2026</time> · 3 min read</div>
+<div class="tags">PostgreSQL · Data Correctness · SQL · Backend Engineering</div></header>
+<div class="article-body"><p><em>Why the order of filtering and deduplication matters more than it first appears.</em></p>
+<p>Deduplication sounds straightforward: find equivalent records, keep one, discard the rest.</p>
+<p>But there's a subtle failure mode. <strong>Deduplicating a dataset before applying a filter can make valid results disappear.</strong></p>
+<p>I encountered this problem while designing the public presentation layer of a news intelligence pipeline.</p>
+<h2>The disappearing-record problem</h2>
+<p>Imagine two copies of the same story:</p>
+<table>
+<thead>
+<tr>
+<th>Record</th>
+<th>Published</th>
+<th>Status</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>A</td>
+<td>Monday</td>
+<td>Original</td>
+</tr>
+<tr>
+<td>B</td>
+<td>Wednesday</td>
+<td>Duplicate</td>
+</tr>
+</tbody>
+</table>
+<p>A user requests stories published on Wednesday.</p>
+<p>If we deduplicate globally first, the system might retain Monday's original and suppress Wednesday's duplicate. The Wednesday filter then removes Monday's record.</p>
+<p><strong>Result: zero articles.</strong></p>
+<p>But Wednesday did contain a matching article. The system discarded the only record eligible for the user's query.</p>
+<p>The database isn't missing information. The query applied two individually reasonable operations in the wrong order.</p>
+<h2>Filter first. Deduplicate second.</h2>
+<p>The solution depends on the intended semantics of the application.</p>
+<p>For our public feed, deduplication is a presentation decision—not an instruction to delete underlying database rows.</p>
+<p>The relevant implementation, <code>build_deduplicated_article_subquery()</code>, takes an already-filtered SQL query and performs deduplication within that result set.</p>
+<p>This matters because the representative record must be chosen from the documents the user is actually allowed to see.</p>
+<p>Our implementation uses PostgreSQL window functions to handle two cases:</p>
+<p><strong>First, story-level duplicates.</strong> If a story has a non-duplicate member inside the filtered result, records explicitly marked as exact duplicates are suppressed. If the window contains only marked duplicates, one is retained. The newest eligible record is preferred, with article ID breaking ties between identical publication timestamps.</p>
+<p><strong>Second, repeated source/title combinations.</strong> Remaining rows are grouped by source and title, normalized for case and whitespace. <code>ROW_NUMBER()</code> selects one representative per group, with publication time and article ID determining the ordering.</p>
+<p>The underlying articles remain intact.</p>
+<h2>Why this is more than a news-feed problem</h2>
+<p>The same issue can appear in customer dashboards, event histories, search interfaces, and analytics systems.</p>
+<p>A canonical record selected across an entire database is not necessarily an appropriate representative for every filtered view.</p>
+<p>There's an important distinction between two requirements:</p>
+<ul>
+<li><strong>Global uniqueness:</strong> Show only one canonical record, regardless of the requested window.</li>
+<li><strong>Query-local uniqueness:</strong> Show one representative among records satisfying the current filter.</li>
+</ul>
+<p>Neither is universally correct. The application must choose deliberately.</p>
+<p>For our feed, query-local deduplication preserves the visibility of relevant records without exposing unnecessary duplicates.</p>
+<h2>The engineering lesson</h2>
+<p>The solution wasn't a more sophisticated clustering model or a larger infrastructure component.</p>
+<p>It was recognizing that <strong>operation order is part of data correctness</strong>.</p>
+<p>Filtering determines which records are eligible. Deduplication determines which eligible records should be displayed.</p>
+<p>Reverse those responsibilities, and a perfectly valid database can produce an incorrect answer.</p>
+<p><em>Implementation note: Based on the query-local deduplication logic in <code>app/article_duplicates.py</code>.</em></p></div>
+<aside class="article-cta"><h2>Building data systems that return the right answers?</h2><p>I work on practical backend and ML pipelines with an emphasis on correctness, reliability, and clear engineering tradeoffs.</p><a class="button" href="mailto:rakeshbhatia22@proton.me?subject=Backend%20Engineering%20Project">Discuss your project</a></aside>
+</article></main><footer>© 2026 Rakesh Bhatia. All rights reserved.</footer></div></body></html>
+

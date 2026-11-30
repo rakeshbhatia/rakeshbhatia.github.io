@@ -1,3 +1,21 @@
+---
+title: A Data Pipeline Isn't Finished Until You Can Reprocess It
+slug: a-data-pipeline-isnt-finished-until-you-can-reprocess-it
+description: Why production ML pipelines need safe backfills, explicit repair scopes, snapshots, concurrency controls, and verifiable recovery.
+deck: When an algorithm changes, yesterday's successful output can become today's data-quality problem. Production pipelines need a way to repair their own history.
+date: '2026-10-21'
+type: Technical Note
+minutes: 6
+tags:
+- Data Engineering
+- ML Pipelines
+- Recovery
+- PostgreSQL
+cta_title: Building a resilient data or ML pipeline?
+cta_body: I work on practical data engineering, backend systems, and ML workflows with an emphasis on correctness, recovery, and maintainability.
+cta_subject: Engineering Project
+---
+
 # A Data Pipeline Isn't Finished Until You Can Reprocess It
 
 *When an algorithm changes, yesterday's successful output can become today's data-quality problem. Production pipelines need a way to repair their own history.*

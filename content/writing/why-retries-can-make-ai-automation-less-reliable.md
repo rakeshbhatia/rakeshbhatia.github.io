@@ -1,9 +1,19 @@
 ---
-title: "Why Retries Can Make AI Automation Less Reliable"
-description: "A practical look at idempotency, partial failures, and why restarting an automated workflow can produce more problems than it solves."
+title: Why Retries Can Make AI Automation Less Reliable
+slug: why-retries-can-make-ai-automation-less-reliable
+description: A practical look at idempotency, partial failures, and why restarting an automated workflow can produce more problems than it solves.
+deck: Retrying a failed job sounds like the safe thing to do. In automated systems that publish, notify, or write data, it can be the thing that creates the next failure.
 date: 2026-10-10
 type: Technical Note
-tags: [Backend Engineering, AI Automation, Idempotency, Reliability]
+minutes: 4
+tags:
+- Backend Engineering
+- AI Automation
+- Idempotency
+- Reliability
+cta_title: Building an automation that needs to work reliably?
+cta_body: I work on production ML pipelines, asynchronous backend jobs, data workflows, and external API integrations.
+cta_subject: Engineering Project
 ---
 
 # Why Retries Can Make AI Automation Less Reliable

@@ -1,13 +1,19 @@
 ---
-title: "AI-Assisted Coding Doesn’t Eliminate the Need for Engineering Judgment"
-date: 2026-10-13
+title: AI-Assisted Coding Doesn’t Eliminate the Need for Engineering Judgment
 slug: ai-assisted-coding-engineering-judgment
-description: "What building an AI news platform with coding assistants taught me about architecture, verification, Svelte 5, and controlling complexity."
+description: What building an AI news platform with coding assistants taught me about architecture, verification, Svelte 5, and controlling complexity.
+deck: Generating code is increasingly easy. Deciding what to build, recognizing when the implementation is wrong, and keeping the system maintainable are different responsibilities.
+date: 2026-10-13
+type: Technical Note
+minutes: 6
 tags:
-  - Software Engineering
-  - AI Coding Agents
-  - Architecture
-  - Code Quality
+- Software Engineering
+- AI Coding Agents
+- Architecture
+- Code Quality
+cta_title: Building software with AI coding agents?
+cta_body: I work on practical AI/ML systems, backend architecture, and production workflows with an emphasis on correctness and maintainability.
+cta_subject: Engineering Project
 read_time: 6 min
 ---
 

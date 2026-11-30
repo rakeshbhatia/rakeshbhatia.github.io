@@ -1,3 +1,21 @@
+---
+title: Semantic Similarity Isn’t the Same as Event Identity
+slug: semantic-similarity-event-identity
+description: Why semantic similarity is useful for candidate retrieval but should not automatically decide whether two documents describe the same real-world event.
+deck: "Embeddings are excellent at finding related content. That does\n              not mean they should make the final decision about whether two\n              documents describe the same real-world event."
+date: '2026-10-09'
+type: Technical Note
+minutes: 5
+tags:
+- NLP
+- Embeddings
+- Semantic Clustering
+- ML Systems
+cta_title: Working on a similar clustering or document intelligence problem?
+cta_body: "I work on classification, semantic clustering, information\n              extraction, production ML pipelines, and the backend systems that\n              support them."
+cta_subject: Engineering Project
+---
+
 # Semantic Similarity Isn’t the Same as Event Identity
 
 Embeddings are very good at answering a useful question:

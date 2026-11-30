@@ -1,13 +1,19 @@
 ---
-title: "The Database Bottleneck Hidden Inside an ML Pipeline"
-date: 2026-10-18
+title: The Database Bottleneck Hidden Inside an ML Pipeline
 slug: the-database-bottleneck-hidden-inside-an-ml-pipeline
-description: "Why bounding data scope, indexing real queries, and batching persistence can matter more than shaving milliseconds off model inference."
+description: Why bounding data scope, indexing real queries, and batching persistence can matter more than shaving milliseconds off model inference.
+deck: Before optimizing the model, examine how much data the system asks it—and the database—to process.
+date: 2026-10-18
+type: Technical Note
+minutes: 6
 tags:
-  - Data Engineering
-  - PostgreSQL
-  - ML Pipelines
-  - Performance
+- Data Engineering
+- PostgreSQL
+- ML Pipelines
+- Performance
+cta_title: Optimizing a data or ML pipeline?
+cta_body: I work on practical AI/ML pipelines, PostgreSQL-backed systems, and backend architecture with an emphasis on reliability and maintainability.
+cta_subject: Engineering Project
 read_time: 6 min
 ---
 

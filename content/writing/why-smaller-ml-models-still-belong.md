@@ -1,13 +1,19 @@
 ---
-title: "Why Smaller ML Models Still Belong in Modern AI Pipelines"
-date: 2026-10-12
+title: Why Smaller ML Models Still Belong in Modern AI Pipelines
 slug: why-smaller-ml-models-still-belong
-description: "A practical look at why deterministic rules, supervised classifiers, and richer models each have a place in modern AI pipelines."
+description: A practical look at why deterministic rules, supervised classifiers, and richer models each have a place in modern AI pipelines.
+deck: The most useful model in a production system isn’t necessarily the largest one. Sometimes the better design is to ask a narrower question.
+date: 2026-10-12
+type: Technical Note
+minutes: 5
 tags:
-  - Machine Learning
-  - Model Selection
-  - Production AI
-  - NLP
+- Machine Learning
+- Model Selection
+- Production AI
+- NLP
+cta_title: Choosing models for a production ML pipeline?
+cta_body: I work on practical classification, NLP, backend systems, and ML workflows built around measurable requirements.
+cta_subject: Engineering Project
 read_time: 5 min
 ---
 

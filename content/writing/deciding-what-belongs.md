@@ -1,3 +1,21 @@
+---
+title: 'The First Problem in an NLP Pipeline: Deciding What Belongs'
+slug: deciding-what-belongs
+description: Why domain relevance filtering should come before embeddings, clustering, entity extraction, and LLM analysis in an NLP intelligence pipeline.
+deck: "Before embeddings, clustering, or LLM analysis, a\n              domain-specific intelligence system has to decide which documents\n              deserve to enter the pipeline."
+date: '2026-10-04'
+type: Technical Note
+minutes: 5
+tags:
+- NLP
+- Classification
+- ML Systems
+- Information Filtering
+cta_title: Working on a similar NLP or document intelligence problem?
+cta_body: "I work on classification, semantic clustering, information\n              extraction, production ML pipelines, and the backend systems that\n              support them."
+cta_subject: Engineering Project
+---
+
 # The First Problem in an NLP Pipeline: Deciding What Belongs
 
 When people think about building an NLP intelligence system, the interesting components usually come to mind first: embeddings, semantic search, clustering, entity extraction, summarization, retrieval, and increasingly, large language models.
