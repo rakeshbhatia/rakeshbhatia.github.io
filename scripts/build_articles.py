@@ -112,6 +112,51 @@ def insert_into_index(meta, slug):
     return True
 
 
+
+def update_homepage_feature():
+    """Feature the newest Markdown article on the homepage."""
+    articles = [parse_source(path)[0] for path in CONTENT.glob('*.md')]
+    if not articles:
+        raise ValueError('No Markdown articles found')
+
+    def publication_date(meta):
+        value = meta['date']
+        return value if isinstance(value, date) else date.fromisoformat(str(value))
+
+    latest = max(articles, key=lambda meta: (publication_date(meta), str(meta['slug'])))
+    published = publication_date(latest)
+    slug = str(latest['slug'])
+    if not re.fullmatch(r'[a-z0-9]+(?:-[a-z0-9]+)*', slug):
+        raise ValueError(f'Unsafe slug: {slug}')
+
+    feature = (
+        '          <article class="writing-feature">\n'
+        f'            <div class="writing-meta">{html.escape(str(latest.get("type", "Technical Note")))}'
+        f' · {published:%B} {published.day}, {published.year}'
+        f' · {int(latest["minutes"])} min read</div>\n'
+        f'            <h2><a href="/writing/{slug}/">{html.escape(str(latest["title"]))}</a></h2>\n'
+        f'            <p>{html.escape(str(latest["description"]))}</p>\n'
+        f'            <a class="writing-link" href="/writing/{slug}/">Read article →</a>\n'
+        '          </article>'
+    )
+    homepage = ROOT / 'index.html'
+    original = homepage.read_text(encoding='utf-8')
+    section = re.search(r'<section id="writing">.*?</section>', original, re.S)
+    if section is None:
+        raise ValueError('Homepage Writing section not found')
+    matches = list(re.finditer(r'<article class="writing-feature">.*?</article>', section.group(), re.S))
+    if len(matches) != 1:
+        raise ValueError('Expected exactly one homepage Writing feature')
+
+    match = matches[0]
+    replacement = section.group()[:match.start()] + feature + section.group()[match.end():]
+    updated = original[:section.start()] + replacement + original[section.end():]
+    if updated != original:
+        homepage.write_text(updated, encoding='utf-8')
+        return True
+    return False
+
+
 def main():
     p = argparse.ArgumentParser()
     g = p.add_mutually_exclusive_group(required=True)
@@ -130,6 +175,7 @@ def main():
         meta, slug = render(path)
         new_card = insert_into_index(meta, slug)
         print(f'Generated writing/{slug}/index.html from {path.name}; index updated={new_card}')
+    print(f'Homepage feature updated={update_homepage_feature()}')
 
 
 if __name__ == '__main__':
