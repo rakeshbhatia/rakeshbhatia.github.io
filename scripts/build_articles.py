@@ -107,10 +107,9 @@ def insert_into_index(meta, slug):
     if original.count(anchor) != 1:
         raise ValueError('Expected exactly one writing-list element')
 
-    updated = original.replace(anchor, anchor + '\\n' + card + '\\n', 1)
+    updated = original.replace(anchor, anchor + '\n' + card + '\n', 1)
     INDEX.write_text(updated, encoding='utf-8')
     return True
-
 
 
 def update_homepage_feature():
