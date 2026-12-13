@@ -67,6 +67,24 @@ def render(path):
     output = TEMPLATE
     for name, value in values.items():
         output = output.replace('{{' + name + '}}', value)
+    # Optional article-specific social preview.
+    social_image = meta.get('social_image')
+    if social_image:
+        image_path = str(social_image)
+        if not re.fullmatch(r'/assets/social-preview/[a-z0-9-]+\.png', image_path):
+            raise ValueError(f'Invalid social_image path: {image_path}')
+        if not (ROOT / image_path.lstrip('/')).is_file():
+            raise ValueError(f'Missing social_image: {image_path}')
+        image_url = html.escape('https://rakeshbhatia.github.io' + image_path, quote=True)
+        old_card = '<meta name="twitter:card" content="summary" />'
+        if output.count(old_card) != 1:
+            raise ValueError('Expected exactly one summary card in template')
+        output = output.replace(old_card, '\n'.join([
+            f'<meta property="og:image" content="{image_url}" />',
+            '<meta property="og:image:type" content="image/png" />',
+            '<meta name="twitter:card" content="summary_large_image" />',
+            f'<meta name="twitter:image" content="{image_url}" />',
+        ]), 1)
     if re.search(r'{{[A-Z_]+}}', output):
         raise RuntimeError('Unresolved article template token')
     target = ROOT / 'writing' / slug / 'index.html'
