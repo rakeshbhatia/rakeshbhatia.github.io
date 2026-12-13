@@ -1,0 +1,136 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Counting an Event Once in PostgreSQL — Rakesh Bhatia</title>
+<meta name="description" content="How a unique constraint and data-modifying CTEs keep daily and lifetime click counters consistent under concurrent requests." />
+<meta name="author" content="Rakesh Bhatia" />
+<meta name="theme-color" content="#fafaf8" />
+<link rel="canonical" href="https://rakeshbhatia.github.io/writing/counting-an-event-once-in-postgresql/" />
+<link rel="stylesheet" href="../../assets/writing.css" />
+<meta property="og:type" content="article" />
+<meta property="og:title" content="Counting an Event Once in PostgreSQL" />
+<meta property="og:description" content="How a unique constraint and data-modifying CTEs keep daily and lifetime click counters consistent under concurrent requests." />
+<meta property="og:url" content="https://rakeshbhatia.github.io/writing/counting-an-event-once-in-postgresql/" />
+<meta property="og:image" content="https://rakeshbhatia.github.io/assets/social-preview/counting-an-event-once-in-postgresql.png" />
+<meta property="og:image:type" content="image/png" />
+<meta name="twitter:card" content="summary_large_image" />
+<meta name="twitter:image" content="https://rakeshbhatia.github.io/assets/social-preview/counting-an-event-once-in-postgresql.png" />
+<meta name="twitter:title" content="Counting an Event Once in PostgreSQL" />
+<meta name="twitter:description" content="How a unique constraint and data-modifying CTEs keep daily and lifetime click counters consistent under concurrent requests." />
+<style>.article-header + .article-body { padding-top:24px; }
+.article-body table {border-collapse:collapse;width:100%;margin:20px 0;}
+.article-body th,.article-body td {border:1px solid #dad9d3;padding:9px 12px;text-align:left;}
+.article-body th {background:#f5f5f2;}
+.article-body img {max-width:100%;height:auto;}
+ .pipeline-figure {margin:30px 0 10px;padding:22px;border:1px solid #dad9d3;background:#fff;border-radius:12px;}
+.pipeline-step {display:flex;flex-direction:column;align-items:center;gap:4px;padding:12px 18px;border:1px solid #dad9d3;border-radius:8px;background:#f6f6f3;text-align:center;color:#181817;}
+.pipeline-step span {font-size:.82rem;color:#686760;}
+.pipeline-arrow {text-align:center;padding:5px;color:#77746f;font-size:21px;line-height:1.1;}
+</style>
+</head>
+<body class="article-page"><div class="container">
+<nav class="site-nav" aria-label="Primary"><a class="site-nav-brand" href="/">Rakesh Bhatia</a><div class="site-nav-links"><a href="/#featured">Work</a><a href="/writing/">Writing</a><a href="/#services">Services</a><a href="https://github.com/rakeshbhatia" target="_blank" rel="noopener noreferrer">GitHub</a></div></nav>
+<main><article class="article-shell"><header class="article-header"><div class="eyebrow">Technical Note</div>
+<h1>Counting an Event Once in PostgreSQL</h1><p class="article-deck">A practical SQL pattern for deduplicating incoming events and updating counters in the same transaction.</p>
+<div class="article-meta">Rakesh Bhatia · <time datetime="2026-12-13">December 13, 2026</time> · 5 min read</div>
+<div class="tags">PostgreSQL · SQL · Concurrency · Data Engineering</div></header>
+<div class="article-body"><figure class="article-diagram">
+<img src="../../assets/social-preview/counting-an-event-once-in-postgresql.png" alt="Incoming requests sharing an event identity pass through a PostgreSQL unique constraint before a single daily and lifetime counter increment." />
+<figcaption style="margin-top:8px;font-size:.84em;color:#65635e;line-height:1.5">Figure 1. A composite unique constraint determines whether an incoming event contributes to the daily and lifetime counters.</figcaption>
+</figure>
+
+<p>While building click analytics for a news intelligence platform, I needed to count how many distinct visitors clicked an article each day. A visitor could click the same link several times, but I wanted those clicks to contribute only once to that day's count. I also wanted a running total for each article.</p>
+<p>The difficult part was handling simultaneous requests. Two requests for the same visitor and article could arrive before either had finished updating the database. A check in Python followed by an increment would leave a gap between the two operations.</p>
+<p>PostgreSQL already had the primitives I needed to close that gap.</p>
+<h2>Define what counts as an event</h2>
+<p>The first decision was the identity of a counted click. In this implementation, it consists of the UTC calendar day, article ID and visitor identifier. The database migration enforces this with a composite unique constraint on the visitor table:</p>
+<pre style="background:#20242c;color:#f8f8f2"><code class="language-sql"><span style="color: #66D9EF">UNIQUE</span><span style="color: #F8F8F2"> (</span><span style="color: #66D9EF">day</span><span style="color: #F8F8F2">, article_id, visitor_hash)</span></code></pre>
+
+<p>All three columns are non-null. A separate daily counter table has a unique constraint on <code>(day, article_id)</code>. The article itself holds the running total.</p>
+<p>The visitor identifier may come from a session or an IP-based fallback; it is not a verified person. The metric therefore counts distinct visitor identifiers per article per UTC day. A visitor who returns tomorrow can contribute another count.</p>
+<h2>Let the insert decide whether to count</h2>
+<p>The query inserts the event identity and uses <code>ON CONFLICT DO NOTHING</code> to skip an existing key. <code>RETURNING 1</code> produces a row only when the insert succeeds. Both counter updates depend on that returned row.</p>
+<p>Here is the query from the backend, reformatted for readability. The named parameters use SQLAlchemy bind syntax.</p>
+<pre style="background:#20242c;color:#f8f8f2"><code class="language-sql"><span style="color: #66D9EF">WITH</span><span style="color: #F8F8F2"> new_click </span><span style="color: #66D9EF">AS</span><span style="color: #F8F8F2"> (</span>
+<span style="color: #F8F8F2">    </span><span style="color: #66D9EF">INSERT</span><span style="color: #F8F8F2"> </span><span style="color: #66D9EF">INTO</span><span style="color: #F8F8F2"> article_click_visitors</span>
+<span style="color: #F8F8F2">        (</span><span style="color: #66D9EF">day</span><span style="color: #F8F8F2">, article_id, visitor_hash)</span>
+<span style="color: #F8F8F2">    </span><span style="color: #66D9EF">VALUES</span><span style="color: #F8F8F2"> (:day, :article_id, :v_hash)</span>
+<span style="color: #F8F8F2">    </span><span style="color: #66D9EF">ON</span><span style="color: #F8F8F2"> </span><span style="color: #66D9EF">CONFLICT</span><span style="color: #F8F8F2"> (</span><span style="color: #66D9EF">day</span><span style="color: #F8F8F2">, article_id, visitor_hash)</span>
+<span style="color: #F8F8F2">    </span><span style="color: #66D9EF">DO</span><span style="color: #F8F8F2"> </span><span style="color: #66D9EF">NOTHING</span>
+<span style="color: #F8F8F2">    </span><span style="color: #66D9EF">RETURNING</span><span style="color: #F8F8F2"> </span><span style="color: #AE81FF">1</span>
+<span style="color: #F8F8F2">),</span>
+<span style="color: #F8F8F2">increment_daily </span><span style="color: #66D9EF">AS</span><span style="color: #F8F8F2"> (</span>
+<span style="color: #F8F8F2">    </span><span style="color: #66D9EF">INSERT</span><span style="color: #F8F8F2"> </span><span style="color: #66D9EF">INTO</span><span style="color: #F8F8F2"> article_click_counts</span>
+<span style="color: #F8F8F2">        (</span><span style="color: #66D9EF">day</span><span style="color: #F8F8F2">, article_id, clicks)</span>
+<span style="color: #F8F8F2">    </span><span style="color: #66D9EF">SELECT</span><span style="color: #F8F8F2"> :day, :article_id, </span><span style="color: #AE81FF">1</span>
+<span style="color: #F8F8F2">    </span><span style="color: #66D9EF">WHERE</span><span style="color: #F8F8F2"> </span><span style="color: #66D9EF">EXISTS</span><span style="color: #F8F8F2"> (</span><span style="color: #66D9EF">SELECT</span><span style="color: #F8F8F2"> </span><span style="color: #AE81FF">1</span><span style="color: #F8F8F2"> </span><span style="color: #66D9EF">FROM</span><span style="color: #F8F8F2"> new_click)</span>
+<span style="color: #F8F8F2">    </span><span style="color: #66D9EF">ON</span><span style="color: #F8F8F2"> </span><span style="color: #66D9EF">CONFLICT</span><span style="color: #F8F8F2"> (</span><span style="color: #66D9EF">day</span><span style="color: #F8F8F2">, article_id) </span><span style="color: #66D9EF">DO</span><span style="color: #F8F8F2"> </span><span style="color: #66D9EF">UPDATE</span>
+<span style="color: #F8F8F2">    </span><span style="color: #66D9EF">SET</span><span style="color: #F8F8F2"> clicks </span><span style="color: #FF4689">=</span><span style="color: #F8F8F2"> article_click_counts</span><span style="color: #AE81FF">.</span><span style="color: #F8F8F2">clicks </span><span style="color: #FF4689">+</span><span style="color: #F8F8F2"> </span><span style="color: #AE81FF">1</span>
+<span style="color: #F8F8F2">    </span><span style="color: #66D9EF">RETURNING</span><span style="color: #F8F8F2"> </span><span style="color: #AE81FF">1</span>
+<span style="color: #F8F8F2">)</span>
+<span style="color: #66D9EF">UPDATE</span><span style="color: #F8F8F2"> articles</span>
+<span style="color: #66D9EF">SET</span><span style="color: #F8F8F2"> total_clicks </span><span style="color: #FF4689">=</span><span style="color: #F8F8F2"> total_clicks </span><span style="color: #FF4689">+</span><span style="color: #F8F8F2"> </span><span style="color: #AE81FF">1</span>
+<span style="color: #66D9EF">WHERE</span><span style="color: #F8F8F2"> id </span><span style="color: #FF4689">=</span><span style="color: #F8F8F2"> :article_id</span>
+<span style="color: #F8F8F2">  </span><span style="color: #66D9EF">AND</span><span style="color: #F8F8F2"> </span><span style="color: #66D9EF">EXISTS</span><span style="color: #F8F8F2"> (</span><span style="color: #66D9EF">SELECT</span><span style="color: #F8F8F2"> </span><span style="color: #AE81FF">1</span><span style="color: #F8F8F2"> </span><span style="color: #66D9EF">FROM</span><span style="color: #F8F8F2"> new_click);</span></code></pre>
+
+<p>The first common table expression (CTE), <code>new_click</code>, attempts to register the event. The second, <code>increment_daily</code>, creates the daily counter if needed or increments the existing value. The final <code>UPDATE</code> increments the article's lifetime counter.</p>
+<p>PostgreSQL executes data-modifying CTEs once, even when their output is not consumed by the final query. Both counter operations use the output of <code>new_click</code>; neither needs to read the newly inserted identity from the underlying table. The writes affect separate tables, and their execution order relative to each other does not matter.</p>
+<figure class="article-diagram">
+<img src="../../assets/diagrams/article13-atomic-click-flow.svg" alt="Two requests with the same event identity compete at a unique constraint. The successful insert returns a row and increments both counters; the conflicting insert returns no row and increments neither." />
+<figcaption style="margin-top:8px;font-size:.84em;color:#65635e;line-height:1.5">Figure 2. Concurrent requests with the same event identity. The example assumes request A wins and commits.</figcaption>
+</figure>
+
+<h2>What happens under concurrency?</h2>
+<p>At PostgreSQL's default Read Committed isolation level, two concurrent inserts of the same unique key cannot both succeed. A competing insert may wait for the first transaction to finish. If the first commits, the conflicting <code>DO NOTHING</code> insert returns no row. If it rolls back, the other request may insert the key instead.</p>
+<p>Different visitors clicking the same article can both be counted. The counter expressions add one to the database's current value while updating the row, rather than writing a value calculated from an earlier application read. This avoids the usual lost-update race for a read-modify-write counter.</p>
+<p>The Python helper executes the statement and flushes its SQLAlchemy session. The calling endpoint commits on success and rolls back on an exception. If the transaction fails, the event registration and counter updates roll back together. The insert alone is not proof of a durable count.</p>
+<h2>A small example</h2>
+<p>Suppose article 42 starts with no recorded clicks and each request below commits successfully. All identifiers and counts in this table are illustrative.</p>
+<table>
+<thead>
+<tr>
+<th>UTC day</th>
+<th>Visitor</th>
+<th style="text-align: right;">Daily count for that day</th>
+<th style="text-align: right;">Lifetime count</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Dec 12</td>
+<td>A</td>
+<td style="text-align: right;">1</td>
+<td style="text-align: right;">1</td>
+</tr>
+<tr>
+<td>Dec 12</td>
+<td>A</td>
+<td style="text-align: right;">1</td>
+<td style="text-align: right;">1</td>
+</tr>
+<tr>
+<td>Dec 12</td>
+<td>B</td>
+<td style="text-align: right;">2</td>
+<td style="text-align: right;">2</td>
+</tr>
+<tr>
+<td>Dec 13</td>
+<td>A</td>
+<td style="text-align: right;">1</td>
+<td style="text-align: right;">3</td>
+</tr>
+</tbody>
+</table>
+<p>The second request contributes nothing because its key already exists. The fourth request has a different day, so it counts again. The lifetime total is the sum of counted daily events, not the number of distinct people who have ever visited the article.</p>
+<h2>Where the guarantee ends</h2>
+<p>This pattern provides at most one committed increment per retained event identity, assuming the counters start in a consistent state and all writers follow the same rules. A successful transaction for a new identity produces one increment in each counter. It does not guarantee that every real-world click reaches the database.</p>
+<p>The date is assigned when the helper processes the request, so a retry across midnight can be counted on a different day. Visitor identifiers can change or be shared. The endpoint also applies bot and rate-limit checks, and redirects even if analytics recording fails. These are separate decisions from database deduplication.</p>
+<p>The identity table grows with the number of distinct daily events. Removing old keys while accepting replays for those dates would weaken deduplication. Popular articles can also become hot rows because each accepted event updates the same lifetime counter. Those costs matter if the traffic grows, but I would measure them before introducing more infrastructure.</p>
+<p>For this use case, the unique constraint gives the application a clear definition of a counted event. Keeping registration and both counter updates in one transaction makes that definition enforceable even when requests overlap.</p>
+<p><em>Implementation note: Based on the click-tracking query in <code>app/utils/click_analytics.py</code>, the corresponding Alembic migration <code>aa6b2e9003cb</code>, and the article redirect endpoint. No new concurrency benchmarks or production incident claims are made.</em></p>
+<p>Further reading: <a href="https://www.postgresql.org/docs/current/sql-insert.html">PostgreSQL INSERT</a>, <a href="https://www.postgresql.org/docs/current/queries-with.html#QUERIES-WITH-MODIFYING">data-modifying statements in WITH</a>, and <a href="https://www.postgresql.org/docs/current/transaction-iso.html">transaction isolation</a>.</p></div>
+<aside class="article-cta"><h2>Building reliable analytics or data pipelines?</h2><p>I work on Python and PostgreSQL systems with an emphasis on data correctness and maintainability.</p><a class="button" href="mailto:rakeshbhatia22@proton.me?subject=Data%20Engineering%20Project">Discuss your project</a></aside>
+</article></main><footer>© 2026 Rakesh Bhatia. All rights reserved.</footer></div></body></html>
